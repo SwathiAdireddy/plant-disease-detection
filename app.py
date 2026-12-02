@@ -1,10 +1,12 @@
 import streamlit as st
 import tensorflow as tf
-from tensorflow.keras import layers
 from PIL import Image
 import numpy as np
 
+from tensorflow.keras.applications.mobilenet_v2 import preprocess_input
 
+
+# Class names must follow the same order used during training
 class_names = [
     'Pepper__bell___Bacterial_spot',
     'Pepper__bell___healthy',
@@ -24,42 +26,19 @@ class_names = [
 ]
 
 
+# Load improved trained model
 @st.cache_resource
 def load_model():
-
-    base_model = tf.keras.applications.MobileNetV2(
-        input_shape=(224, 224, 3),
-        include_top=False,
-        weights="imagenet"
+    model = tf.keras.models.load_model(
+        "best_plant_disease_model.keras"
     )
-
-    base_model.trainable = False
-
-    inputs = tf.keras.Input(shape=(224, 224, 3))
-
-    x = tf.keras.applications.mobilenet_v2.preprocess_input(inputs)
-
-    x = base_model(x, training=False)
-
-    x = layers.GlobalAveragePooling2D()(x)
-
-    x = layers.Dense(128, activation="relu")(x)
-
-    x = layers.Dropout(0.3)(x)
-
-    outputs = layers.Dense(15, activation="softmax")(x)
-
-    model = tf.keras.Model(inputs, outputs)
-
-    model.load_weights("plant_weights.weights.h5")
-
     return model
 
 
 model = load_model()
 
 
-
+# Streamlit interface
 st.title("🌿 Plant Disease Detection")
 
 st.write(
@@ -71,6 +50,7 @@ uploaded_file = st.file_uploader(
     type=["jpg", "jpeg", "png"]
 )
 
+
 if uploaded_file is not None:
 
     image = Image.open(uploaded_file).convert("RGB")
@@ -81,24 +61,29 @@ if uploaded_file is not None:
         width=350
     )
 
-    
+    # Resize image
     img = image.resize((224, 224))
 
-    
+    # Convert image into NumPy array
     img_array = np.array(img)
 
-    
+    # Add batch dimension
     img_array = np.expand_dims(img_array, axis=0)
 
-    predictions = model.predict(img_array)
+    # Apply MobileNetV2 preprocessing
+    img_array = preprocess_input(img_array.astype(np.float32))
 
-    predicted_index = np.argmax(predictions)
+    # Generate predictions
+    predictions = model.predict(img_array, verbose=0)
 
-    confidence = np.max(predictions) * 100
+    # Get predicted class
+    predicted_index = np.argmax(predictions[0])
+
+    confidence = np.max(predictions[0]) * 100
 
     predicted_class = class_names[predicted_index]
 
-    # Make label more readable
+    # Make label readable
     display_name = predicted_class.replace("___", " - ")
     display_name = display_name.replace("__", " ")
     display_name = display_name.replace("_", " ")
@@ -111,19 +96,21 @@ if uploaded_file is not None:
         f"Confidence: {confidence:.2f}%"
     )
 
-    
-    # SHOW TOP 3 PREDICTIONS
-
+    # Display Top 3 predictions
     st.subheader("Top 3 Predictions")
 
     top_3_indices = np.argsort(predictions[0])[-3:][::-1]
 
     for idx in top_3_indices:
+
         class_name = class_names[idx]
+
         class_name = class_name.replace("___", " - ")
         class_name = class_name.replace("__", " ")
         class_name = class_name.replace("_", " ")
 
-        prob = predictions[0][idx] * 100
+        probability = predictions[0][idx] * 100
 
-        st.write(f"**{class_name}** : {prob:.2f}%")
+        st.write(
+            f"**{class_name}**: {probability:.2f}%"
+        )
